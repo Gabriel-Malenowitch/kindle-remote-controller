@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel Kindle</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 0; background: #f4f4f2; color: #111; }
+  main { display: grid; grid-template-columns: 1fr 300px; gap: 20px; max-width: 1000px; margin: 20px auto; padding: 0 16px; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  h1 { font-size: 18px; margin: 0 0 10px; }
+  .card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
+  .lbl { color: #666; font-size: 13px; margin-bottom: 6px; }
+  textarea { width: 100%; height: 150px; font: 17px system-ui; padding: 8px; box-sizing: border-box; border: 1px solid #bbb; border-radius: 6px; }
+  button, select { font: inherit; padding: 6px 12px; border: 1px solid #111; background: #fff; color: #111; border-radius: 6px; cursor: pointer; }
+  button.main { background: #111; color: #fff; }
+  button.on { background: #111; color: #fff; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  #st { font: 13px ui-monospace, monospace; white-space: pre-wrap; }
+  img { width: 100%; border: 1px solid #ccc; background: #fff; }
+  input[type=range] { width: 220px; }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <h1>Painel Kindle</h1>
+    <div class="card"><div id="st">carregando…</div></div>
+
+    <div class="card">
+      <div class="lbl">Texto (Ctrl+Enter envia)</div>
+      <textarea id="text"></textarea>
+      <div class="row">
+        <select id="font"><option value="bold">negrito</option><option value="regular">normal</option><option value="mono">mono</option></select>
+        <select id="align"><option value="center">centro</option><option value="left">esquerda</option><option value="right">direita</option></select>
+        <select id="valign"><option value="middle">meio</option><option value="top">topo</option></select>
+        <label><input type="checkbox" id="invert"> invertido</label>
+        <button class="main" id="send">Enviar</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="lbl">Imagem</div>
+      <input type="file" id="file" accept="image/*">
+    </div>
+
+    <div class="card">
+      <div class="lbl">Tela</div>
+      <div class="row" id="rot">
+        Rotação: <button data-r="0">0°</button><button data-r="90">90°</button><button data-r="180">180°</button><button data-r="270">270°</button>
+      </div>
+      <div class="row">Luz: <input type="range" id="light" min="0" max="24"> <span id="lv"></span></div>
+      <div class="row">
+        <label><input type="checkbox" id="footer"> rodapé (IP, bateria, hora)</label>
+      </div>
+      <div class="row">
+        <button id="refresh">Refresh completo</button>
+        <button id="clear">Limpar</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="lbl">Kindle</div>
+      <div class="row">
+        <button id="uiOn">Ligar interface da Amazon (pra usar USB)</button>
+        <button id="uiOff">Voltar pro painel</button>
+        <button id="reboot">Reiniciar</button>
+      </div>
+    </div>
+  </section>
+  <aside>
+    <div class="lbl">Tela agora</div>
+    <img id="shot" src="/api/screen.png" alt="tela">
+  </aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json()).then(j => { if (!j.ok) alert(j.error); setTimeout(load, 1200); return j; });
+let first = true;
+
+async function load() {
+  const s = await (await fetch('/api/status')).json();
+  const S = s.state;
+  $('st').textContent =
+    `IP ${s.ip}:${s.port}  ·  bateria ${s.battery ?? '?'}%${s.charging ? ' (carregando)' : ''}\n` +
+    `interface Amazon: ${s.kindle_ui ? 'LIGADA' : 'desligada (painel no controle)'}  ·  luz ${s.light_now}\n` +
+    `rotação ${S.rotation}°  ·  ${s.updates} desenhos  ·  ligado há ${Math.round(s.uptime_s / 60)} min  ·  v${s.version}`;
+  document.querySelectorAll('#rot button').forEach(b => b.classList.toggle('on', +b.dataset.r === S.rotation));
+  if (first) {
+    first = false;
+    if (S.kind === 'text') $('text').value = S.text;
+    $('font').value = S.font || 'bold'; $('align').value = S.align || 'center'; $('valign').value = S.valign || 'middle';
+    $('invert').checked = S.invert; $('footer').checked = S.footer;
+    $('light').value = s.light_now >= 0 ? s.light_now : 0; $('lv').textContent = $('light').value;
+  }
+  $('shot').src = '/api/screen.png?' + Date.now();
+}
+
+const sendText = () => post('/api/text', { text: $('text').value, font: $('font').value, align: $('align').value, valign: $('valign').value, invert: $('invert').checked });
+$('send').onclick = sendText;
+$('text').onkeydown = e => { if (e.key === 'Enter' && e.ctrlKey) sendText(); };
+$('file').onchange = async () => {
+  const fd = new FormData(); fd.append('file', $('file').files[0]);
+  const j = await (await fetch('/api/image', { method: 'POST', body: fd })).json();
+  if (!j.ok) alert(j.error); setTimeout(load, 1500);
+};
+document.querySelectorAll('#rot button').forEach(b => b.onclick = () => post('/api/rotation', { rotation: +b.dataset.r }));
+$('light').oninput = () => $('lv').textContent = $('light').value;
+$('light').onchange = () => post('/api/light', { light: +$('light').value });
+$('footer').onchange = () => post('/api/footer', { footer: $('footer').checked });
+$('refresh').onclick = () => post('/api/refresh', {});
+$('clear').onclick = () => post('/api/clear', {});
+$('uiOn').onclick = () => post('/api/kindle-ui', { on: true });
+$('uiOff').onclick = () => post('/api/kindle-ui', { on: false });
+$('reboot').onclick = () => { if (confirm('Reiniciar o Kindle?')) post('/api/reboot', {}); };
+load(); setInterval(load, 5000);
+</script>
+</body>
+</html>

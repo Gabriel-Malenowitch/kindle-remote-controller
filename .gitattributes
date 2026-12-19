@@ -1,0 +1,2 @@
+# scripts que rodam no Kindle precisam de LF
+*.sh text eol=lf

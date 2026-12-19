@@ -1,0 +1,7 @@
+# binarios compilados
+painel/painel
+painel/*.exe
+# dados locais de teste
+data/
+painel/data/
+__pycache__/

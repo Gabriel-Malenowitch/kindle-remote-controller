@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kindle monitor</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 0; background: #f4f4f2; color: #111; }
+  main { display: grid; grid-template-columns: 1fr 320px; gap: 24px; max-width: 1000px; margin: 24px auto; padding: 0 16px; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  textarea { width: 100%; height: 180px; font: 18px system-ui; padding: 10px; box-sizing: border-box; border: 1px solid #bbb; border-radius: 6px; }
+  button { font: inherit; padding: 8px 14px; border: 1px solid #111; background: #111; color: #fff; border-radius: 6px; cursor: pointer; }
+  button.ghost { background: #fff; color: #111; }
+  .row { display: flex; gap: 8px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+  .card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 14px; margin-bottom: 14px; }
+  .big { font-size: 28px; font-weight: 700; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #aaa; margin-right: 6px; }
+  .on { background: #1a9c3c; } .off { background: #c0392b; }
+  .muted { color: #666; font-size: 13px; }
+  img { width: 100%; border: 1px solid #ccc; background: #fff; }
+  input[type=number] { width: 80px; font: inherit; padding: 4px; }
+  ul { padding-left: 18px; margin: 6px 0 0; font: 12px ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <h1>Escrever no Kindle</h1>
+    <textarea id="text" placeholder="Escreve aqui..."></textarea>
+    <div class="row">
+      <button id="send">Enviar (Ctrl+Enter)</button>
+      <span id="sent" class="muted"></span>
+    </div>
+
+    <div class="card">
+      <div class="muted">Ping do Kindle</div>
+      <div><span id="dot" class="dot"></span><span id="seen" class="big">nunca visto</span></div>
+      <div id="ping" class="muted"></div>
+      <ul id="recent"></ul>
+    </div>
+
+    <div class="card">
+      <div class="muted">Controle (uso único: o Kindle executa na próxima busca)</div>
+      <div class="row">
+        <button class="ghost" data-cmd="stop">Parar monitor (volta a interface)</button>
+        <button class="ghost" data-cmd="reboot">Reiniciar Kindle</button>
+        <button class="ghost" data-cmd="">Cancelar</button>
+      </div>
+      <div id="pending" class="muted"></div>
+      <div class="row muted">
+        Tela: <input id="w" type="number"> × <input id="h" type="number">
+        <button class="ghost" id="size">Aplicar</button>
+      </div>
+    </div>
+  </section>
+  <aside>
+    <div class="muted">Prévia do que o Kindle recebe</div>
+    <img id="preview" src="/preview.png" alt="prévia">
+  </aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const refreshPreview = () => { $('preview').src = '/preview.png?' + Date.now(); };
+
+async function send() {
+  await post('/api/text', { text: $('text').value });
+  $('sent').textContent = 'enviado ' + new Date().toLocaleTimeString() + ' — o Kindle pega em até ~2 s';
+  refreshPreview();
+}
+$('send').onclick = send;
+$('text').addEventListener('keydown', e => { if (e.key === 'Enter' && e.ctrlKey) send(); });
+document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => post('/api/cmd', { cmd: b.dataset.cmd }).then(poll));
+$('size').onclick = () => post('/api/size', { w: +$('w').value, h: +$('h').value }).then(refreshPreview);
+
+let first = true;
+async function poll() {
+  const s = await (await fetch('/api/status')).json();
+  if (first) { $('text').value = s.text; $('w').value = s.w; $('h').value = s.h; first = false; }
+  const alive = s.last_seen_ago !== null && s.last_seen_ago < 15;
+  $('dot').className = 'dot ' + (s.last_seen_ago === null ? '' : alive ? 'on' : 'off');
+  $('seen').textContent = s.last_seen_ago === null ? 'nunca visto' : `visto há ${s.last_seen_ago.toFixed(1)} s`;
+  $('ping').textContent = s.kindle_ip
+    ? `${s.kindle_ip} · busca a cada ${s.interval_s ?? '–'} s · envio da imagem ${s.send_ms ?? '–'} ms`
+    : 'esperando a primeira busca do Kindle em /kindle.png';
+  $('recent').innerHTML = s.recent.map(r => `<li>${r.ago.toFixed(1)} s atrás — ${r.ip} — ${r.path}</li>`).join('');
+  $('pending').textContent = s.pending_cmd ? `comando pendente: ${s.pending_cmd}` : '';
+}
+poll(); setInterval(poll, 1000);
+</script>
+</body>
+</html>
